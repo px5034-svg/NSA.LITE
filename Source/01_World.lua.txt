@@ -1,0 +1,223 @@
+
+-------------------------------------------------------------------------------
+-- World panel (landscape 2-column, ACS APIs from working NusaMobileUI)
+-------------------------------------------------------------------------------
+local WorldWin = CS.Wnd_Simple.CreateWindow("NusaRodWorld")
+local WORLD_W = 800
+local ROW = CFG.BTN_H + CFG.GAP
+
+local WEATHER = {
+    { "SunnyDay", "Sunny" }, { "Overcast", "Overcast" },
+    { "LightRain", "Light rain" }, { "HeavyRain", "Heavy rain" },
+    { "LightSnow", "Light snow" }, { "HeavySnow", "Heavy snow" },
+    { "DenseFog", "Dense fog" }, { "LingUpWave", "Ling wave" },
+}
+local SEASONS = { "Spring", "Summer", "Autumn", "Winter" }
+
+local function wnum(o, default)
+    local v = default
+    pcall(function() v = tonumber(o.m_title.text) or default end)
+    return v
+end
+
+local function try(report, what, fn)
+    local ok, res = pcall(fn)
+    if not ok then
+        report(what .. " failed: " .. tostring(res))
+        return nil, false
+    end
+    return res, true
+end
+
+local function worldStatus(text)
+    text = tostring(text or "")
+    pcall(function() if WorldWin.lblStatus then WorldWin.lblStatus.text = text end end)
+    log(text)
+end
+
+local function setSeason(s)
+    local d = math.floor(wnum(WorldWin.inSDay, 1)) - 1
+    if d < 0 then d = 0 end
+    try(worldStatus, "season", function()
+        local ylen = World.Weather.YearLength
+        d = d % (ylen / 4)
+        World:SetDay(((s - 1) / 4 * ylen) + d, World.DaySecond * 24 / 600, -1)
+    end)
+    worldStatus("Season " .. s .. ", day " .. (d + 1))
+end
+
+local function flagQuery()
+    local id = math.floor(wnum(WorldWin.inFlag, 0))
+    local v = try(worldStatus, "flag", function() return World:GetFlag(id) end)
+    worldStatus("Flag " .. id .. " = " .. tostring(v))
+    if v ~= nil then pcall(function() WorldWin.inFlagV.m_title.text = tostring(v) end) end
+end
+
+local function startWeather(w)
+    w = tostring(w or "")
+    if w == "" then worldStatus("Type a weather id first.") return end
+    try(worldStatus, "weather", function() World.Weather:BeginWeather(w, true, 0, true) end)
+    worldStatus("Weather: " .. w)
+end
+
+local function stopWeather(w)
+    w = tostring(w or "")
+    if w == "" then worldStatus("Type a weather id first.") return end
+    pcall(function() World.Weather:StopWeatherImmediate(w) end)
+    pcall(function() World.Weather:StopWeather(w) end)
+    worldStatus("Stopped weather: " .. w)
+end
+
+function WorldWin:OnInit()
+    self:SetSize(WORLD_W, 10)
+    self:SetTitle("World")
+    local k = Kit(self)
+
+    local L, R = 24, 424
+    local CW = 352
+    local bwHalf = math.floor((CW - CFG.GAP) / 2)
+
+    -- LEFT: time / season / speed
+    local y = 28
+    k.label("l_day", "Day", L, y + 6, 90)
+    self.inDay = k.input("inDay", "1", L + 90, y, 100, "[0-9]", 5)
+    k.button("bSetDay", "Set day", L + 200, y, CW - 200)
+
+    y = y + ROW
+    k.label("l_hour", "Hour", L, y + 6, 90)
+    self.inHour = k.input("inHour", "8", L + 90, y, 100, "[0-9]", 2)
+    k.button("bSetHour", "Set hour", L + 200, y, CW - 200)
+
+    y = y + ROW
+    k.button("bDayP1", "Day +1", L, y, bwHalf)
+    k.button("bDayP10", "Day +10", L + bwHalf + CFG.GAP, y, bwHalf)
+
+    y = y + ROW
+    k.label("l_sday", "Season day", L, y + 6, 150)
+    self.inSDay = k.input("inSDay", "1", L + 150, y, 80, "[0-9]", 2)
+
+    y = y + ROW
+    for i, nm in ipairs(SEASONS) do
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        k.button("bSeason" .. i, nm, L + col * (bwHalf + CFG.GAP), y + row * ROW, bwHalf)
+    end
+    y = y + ROW * 2
+
+    k.label("l_speed", "Speed", L, y + 6, 200)
+    y = y + ROW
+    local bwSpd = math.floor((CW - 4 * CFG.GAP) / 5)
+    for i, v in ipairs({ 1, 2, 3, 5, 10 }) do
+        k.button("bSpeed" .. v, "x" .. v, L + (i - 1) * (bwSpd + CFG.GAP), y, bwSpd)
+    end
+    local leftEnd = y + ROW
+
+    -- RIGHT: weather / flags / fog
+    y = 28
+    k.label("l_w", "Weather", R, y + 6, 110)
+    self.inWeather = k.input("inWeather", "SunnyDay", R + 110, y, CW - 110, nil, 24)
+
+    y = y + ROW
+    local tw = math.floor((CW - CFG.GAP * 2) / 3)
+    k.button("bWeather", "Start", R, y, tw)
+    k.button("bWeatherStop", "Stop this", R + tw + CFG.GAP, y, tw)
+    k.button("bWeatherClear", "Clear all", R + 2 * (tw + CFG.GAP), y, tw)
+
+    y = y + ROW
+    for i, w in ipairs(WEATHER) do
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        k.button("bW_" .. w[1], w[2], R + col * (bwHalf + CFG.GAP), y + row * ROW, bwHalf)
+    end
+    y = y + ROW * 4
+
+    k.label("l_f", "Flag id", R, y + 6, 90)
+    self.inFlag = k.input("inFlag", "1", R + 90, y, 80, "[0-9]", 6)
+    k.label("l_fv", "=", R + 178, y + 6, 24)
+    self.inFlagV = k.input("inFlagV", "0", R + 208, y, 80, "[0-9\\-]", 6)
+
+    y = y + ROW
+    k.button("bFlagGet", "Check flag", R, y, bwHalf)
+    k.button("bFlagSet", "Set flag", R + bwHalf + CFG.GAP, y, bwHalf)
+
+    y = y + ROW
+    k.button("bNoFog", "Clear map fog", R, y, CW)
+    local rightEnd = y + ROW
+
+    local statusY = math.max(leftEnd, rightEnd) + 6
+    self.lblStatus = k.label("status", "World ready.", L, statusY, CW * 2 + 48, 50)
+
+    local H = statusY + 50 + OFFY + 16
+    self:SetSize(WORLD_W, H)
+    fitWindow(self.window, WORLD_W, H)
+end
+
+function WorldWin:OnShown() WorldWin.isShowing = true end
+function WorldWin:OnHide() WorldWin.isShowing = false end
+
+function WorldWin:OnObjectEvent(t, obj, context)
+    if t ~= "onClick" or not obj then return end
+    local n = obj.name or ""
+
+    local w = string.match(n, "^bW_(.+)$")
+    if w then
+        pcall(function() WorldWin.inWeather.m_title.text = w end)
+        startWeather(w)
+        return
+    end
+
+    local sp = string.match(n, "^bSpeed(%d+)$")
+    if sp then
+        try(worldStatus, "speed", function() CS.UnityEngine.Time.timeScale = tonumber(sp) end)
+        worldStatus("Speed x" .. sp)
+        return
+    end
+
+    local sn = string.match(n, "^bSeason(%d)$")
+    if sn then setSeason(tonumber(sn)) return end
+
+    if n == "bSetDay" then
+        local d = math.floor(wnum(self.inDay, 1)) - 1
+        if d < 0 then d = 0 end
+        try(worldStatus, "set day", function() World:SetDay(d, World.DayHour, d) end)
+        worldStatus("Day set to " .. (d + 1))
+    elseif n == "bSetHour" then
+        local h = math.max(0, math.min(23, math.floor(wnum(self.inHour, 8))))
+        try(worldStatus, "set hour", function() World:SetDay(World.YearDayCount, h, World.DayCount) end)
+        worldStatus("Hour set to " .. h)
+    elseif n == "bDayP1" or n == "bDayP10" then
+        local add = (n == "bDayP10") and 10 or 1
+        try(worldStatus, "day step", function()
+            local cur = World.DayCount or 0
+            local h = World.DayHour or 8
+            World:SetDay(cur + add, h, cur + add)
+        end)
+        worldStatus("Day +" .. add)
+    elseif n == "bWeather" then
+        startWeather(WorldWin.inWeather.m_title.text)
+    elseif n == "bWeatherStop" then
+        stopWeather(WorldWin.inWeather.m_title.text)
+    elseif n == "bWeatherClear" then
+        try(worldStatus, "weather", function() World.Weather:ClearAllWeather() end)
+        worldStatus("All weather cleared.")
+    elseif n == "bFlagGet" then
+        flagQuery()
+    elseif n == "bFlagSet" then
+        local id = math.floor(wnum(self.inFlag, 0))
+        local v = math.floor(wnum(self.inFlagV, 0))
+        try(worldStatus, "flag", function() World:SetFlag(id, v) end)
+        flagQuery()
+    elseif n == "bNoFog" then
+        try(worldStatus, "fog", function()
+            if Map and Map.SetNoFog then Map:SetNoFog(true) end
+            pcall(function() World.Weather:BeginWeather("SunnyDay", true, 0, true) end)
+        end)
+        worldStatus("Tried clear map fog.")
+    end
+end
+
+local function toggleWorld()
+    pcall(function()
+        if WorldWin.isShowing then WorldWin:Hide() else WorldWin:Show() end
+    end)
+end

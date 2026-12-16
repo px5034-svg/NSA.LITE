@@ -1,0 +1,151 @@
+-- NusaRod Core — mobile World tools (XiaWorld / ACS)
+local M = GameMain:NewMod("NusaRod")
+
+local CFG = {
+    FONT_LABEL = 22,   -- same as NusaMobileUI (touch-friendly)
+    FONT_BTN   = 22,
+    LABEL_H    = 36,
+    BTN_H      = 56,
+    GAP        = 12,
+    PAD        = 24,
+}
+local OFFY = 36
+local FIELD_URL = "ui://0xrxw6g7hdhl1c"
+local COP_URL, COP_ITEM_URL = "ui://0xrxw6g7m8j0ovnz", "ui://0xrxw6g77xrwaf"
+local LIST_ITEM_H, LIST_FONT = 48, 20
+local listFont = {}
+
+local function log(...) print("[NusaRod]", ...) end
+
+local function screenSize()
+    local w, h = 1280, 720
+    pcall(function()
+        local r = CS.FairyGUI.GRoot.inst
+        w, h = r.width, r.height
+    end)
+    if not w or w <= 0 then w = 1280 end
+    if not h or h <= 0 then h = 720 end
+    return w, h
+end
+
+local function fitWindow(obj, w, h)
+    local sw, sh = screenSize()
+    local TOP, BOT, SIDE = 56, 12, 12
+    local mw, mh = sw - SIDE * 2, sh - TOP - BOT
+    local s = math.min(1, mw / w, mh / h)
+    if s < 0.6 then s = 0.6 end
+    pcall(function()
+        if s < 1 then obj:SetScale(s, s) else obj:SetScale(1, 1) end
+    end)
+    local ww, hh = w * s, h * s
+    local x = math.floor((sw - ww) / 2)
+    local y = TOP + math.floor(math.max(0, mh - hh) / 2)
+    if x < SIDE then x = SIDE end
+    if y < TOP then y = TOP end
+    pcall(function()
+        if obj.SetXY then obj:SetXY(x, y) end
+    end)
+end
+
+local function setFont(o, size)
+    size = size or CFG.FONT_LABEL
+    pcall(function()
+        local tf = o.textFormat
+        if tf then
+            tf.size = size
+            o.textFormat = tf
+        end
+    end)
+    pcall(function()
+        if o.m_title ~= nil then
+            local tf = o.m_title.textFormat
+            if tf then
+                tf.size = size
+                o.m_title.textFormat = tf
+            end
+        end
+    end)
+    pcall(function()
+        if o.titleColor ~= nil then end
+        if o.GetTextField then
+            local tf = o:GetTextField()
+            if tf and tf.textFormat then
+                local f = tf.textFormat
+                f.size = size
+                tf.textFormat = f
+            end
+        end
+    end)
+end
+
+local function Kit(win)
+    local k = { reg = {} }
+    function k.label(name, text, x, y, w, h)
+        local o = win:AddLable(name, text, x, y + OFFY, w or 300, h or CFG.LABEL_H)
+        setFont(o, CFG.FONT_LABEL)
+        k.reg[name] = o
+        return o
+    end
+    function k.button(name, text, x, y, w, h, fs)
+        local o = win:AddButton(name, text, x, y + OFFY)
+        pcall(function() o:SetSize(w or 220, h or CFG.BTN_H, false) end)
+        setFont(o, fs or CFG.FONT_BTN)
+        k.reg[name] = o
+        return o
+    end
+    function k.input(name, text, x, y, w, restrict, maxlen)
+        local o = win:AddObjectFromUrl(FIELD_URL, x, y + OFFY)
+        o.name = name
+        pcall(function() o.m_title.text = tostring(text or "") end)
+        pcall(function() o:SetSize(w or 300, CFG.BTN_H - 8, false) end)
+        setFont(o, CFG.FONT_LABEL)
+        if restrict then pcall(function() o.m_title.restrict = restrict end) end
+        if maxlen then pcall(function() o.m_title.maxLength = maxlen end) end
+        k.reg[name] = o
+        return o
+    end
+    function k.list(name, x, y, w, h, onclick)
+        local o = win:AddObjectFromUrl(COP_URL, x, y + OFFY)
+        o.name = name
+        pcall(function() o:SetSize(w or 320, h or 300, false) end)
+        pcall(function() o.m_list:SetSize((w or 320) - 10, (h or 300) - 70, false) end)
+        pcall(function() o.m_list:RemoveChildrenToPool() end)
+        if onclick then pcall(function() o.m_list.onClickItem:Add(onclick) end) end
+        listFont[o] = LIST_FONT
+        k.reg[name] = o
+        return o
+    end
+    return k
+end
+
+local function listClear(o)
+    if o == nil then return end
+    pcall(function() o.m_list:RemoveChildrenToPool() end)
+end
+
+local function listAdd(o, id, text, w)
+    if o == nil then return end
+    local it = nil
+    pcall(function()
+        it = o.m_list:AddItemFromPool(COP_ITEM_URL)
+        it.name = tostring(id)
+        it:SetSize(w or 300, LIST_ITEM_H, false)
+        it.m_title.text = text
+        setFont(it, listFont[o] or LIST_FONT)
+    end)
+    return it
+end
+
+
+local function num(inp, def)
+    local v = def or 0
+    pcall(function() v = tonumber(inp.m_title.text) or def end)
+    return v
+end
+
+local function txt(inp, def)
+    local v = def or ""
+    pcall(function() v = tostring(inp.m_title.text or def) end)
+    return v
+end
+

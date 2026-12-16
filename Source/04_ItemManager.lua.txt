@@ -1,0 +1,233 @@
+
+-------------------------------------------------------------------------------
+-- Item Manager — edit items already on the map (Rodroid / XiaWorld Thing APIs)
+-------------------------------------------------------------------------------
+local ManageWin = CS.Wnd_Simple.CreateWindow("NusaRodItemMgr")
+local MN_W = 920
+local MS = { inst = nil, map = {} }
+
+local function manStatus(msg)
+    msg = tostring(msg or "")
+    pcall(function() if ManageWin.lblStatus then ManageWin.lblStatus.text = msg end end)
+    log("[ItemMgr] " .. msg)
+end
+
+local function mnum(o, default)
+    local v = default
+    pcall(function() v = tonumber(o.m_title.text) or default end)
+    return v
+end
+
+local function itemName(it)
+    local s = "?"
+    pcall(function()
+        local d = it.def or ThingMgr:GetDef(CS.XiaWorld.g_emThingType.Item, it.name or it.ThingName, false)
+        if d and d.ThingName then s = tostring(d.ThingName)
+        else s = tostring(it.name or it.ID)
+        end
+    end)
+    return s
+end
+
+local function allMapItems()
+    local out, seen = {}, {}
+    local function add(it)
+        if it == nil then return end
+        local id = nil
+        pcall(function() id = it.ID end)
+        if id ~= nil and not seen[id] then
+            seen[id] = true
+            out[#out + 1] = it
+        end
+    end
+    pcall(function()
+        local list = Map.Things:GetItemsLua(function(x) return true end)
+        for i = 0, list.Count - 1 do add(list[i]) end
+    end)
+    pcall(function()
+        for _, th in pairs(ThingMgr.m_mapThingbyID) do
+            local isItem = false
+            pcall(function() isItem = (th.ThingType == CS.XiaWorld.g_emThingType.Item) end)
+            if isItem then add(th) end
+        end
+    end)
+    return out
+end
+
+local function refreshManList()
+    listClear(ManageWin.itemList)
+    MS.map = {}
+    setListTitle = setListTitle -- may be nil if defined only in other file; local fallback
+    pcall(function()
+        -- title
+        local lo = ManageWin.itemList
+        if lo then
+            pcall(function() lo.m_title.text = "Map items" end)
+            pcall(function()
+                for i = 0, lo.numChildren - 1 do
+                    local c = lo:GetChildAt(i)
+                    if c then
+                        local tx = ""
+                        pcall(function() tx = tostring(c.text or c.title or "") end)
+                        if string.find(string.lower(tx), "delete", 1, true) then c.visible = false end
+                    end
+                end
+            end)
+        end
+    end)
+    local q = ""
+    pcall(function() q = string.lower(tostring(ManageWin.inFind.m_title.text or "")) end)
+    local shown = 0
+    for _, it in ipairs(allMapItems()) do
+        local label = itemName(it) .. " x" .. tostring(it.Count or 1)
+        local id = 0
+        pcall(function() id = it.ID end)
+        if q == "" or string.find(string.lower(label), q, 1, true) or string.find(tostring(id), q, 1, true) then
+            shown = shown + 1
+            if shown <= 250 then
+                MS.map[tostring(id)] = it
+                listAdd(ManageWin.itemList, id, shown .. ": " .. label, 360)
+            end
+        end
+    end
+    manStatus(shown .. " item(s) on map.")
+end
+
+local function selectItem(id)
+    local it = MS.map[tostring(id)]
+    MS.inst = it
+    if it == nil then
+        pcall(function() ManageWin.lblInfo.text = "None selected." end)
+        return
+    end
+    local rate, tier, cnt, beauty = "?", "?", "?", "?"
+    pcall(function() rate = tostring(it.Rate) end)
+    pcall(function() tier = tostring(it.TempRate) end)
+    pcall(function() cnt = tostring(it.Count) end)
+    pcall(function() beauty = tostring(it.Beauty) end)
+    pcall(function()
+        ManageWin.lblInfo.text = itemName(it) .. "\nGrade " .. rate .. "  Tier " .. tier .. "  Count " .. cnt .. "  Beauty " .. beauty
+        ManageWin.inGrade.m_title.text = tostring(rate)
+        ManageWin.inTier.m_title.text = tostring(tier)
+        ManageWin.inCount.m_title.text = tostring(cnt)
+        ManageWin.inBeauty.m_title.text = tostring(beauty)
+    end)
+    manStatus("Selected: " .. itemName(it))
+end
+
+local function needItem()
+    if MS.inst == nil then manStatus("Pick an item from the list.") return false end
+    return true
+end
+
+local function applyStats()
+    if not needItem() then return end
+    local it = MS.inst
+    local g = mnum(ManageWin.inGrade, nil)
+    local tr = mnum(ManageWin.inTier, nil)
+    local c = mnum(ManageWin.inCount, nil)
+    local b = mnum(ManageWin.inBeauty, nil)
+    if g ~= nil then pcall(function() it.Rate = math.floor(g) end) end
+    if tr ~= nil then pcall(function() it.TempRate = math.floor(tr) end) end
+    if c ~= nil and c > 0 then pcall(function() it.Count = math.floor(c) end) end
+    if b ~= nil then
+        pcall(function()
+            local cur = it.Beauty or 0
+            it:ChangeBeauty(math.floor(b - cur))
+        end)
+    end
+    pcall(function() if not it.Actable then it:SetActable(true) end end)
+    selectItem(it.ID)
+    manStatus("Applied stats to " .. itemName(it))
+end
+
+function ManageWin:OnInit()
+    self:SetSize(MN_W, 10)
+    self:SetTitle("Item manager")
+    local k = Kit(self)
+    local L, y = CFG.PAD, 28
+    local leftW = 400
+    local R = L + leftW + 16
+    local RW = MN_W - R - CFG.PAD
+
+    self.inFind = k.input("inFind", "", L, y, 250, nil, 40)
+    k.button("bFind", "Search", L + 260, y, 100)
+    y = y + CFG.BTN_H + CFG.GAP
+    k.button("bReload", "Reload map items", L, y, leftW)
+    y = y + CFG.BTN_H + CFG.GAP
+
+    self.itemList = k.list("itemList", L, y, leftW, 360, function(ctx)
+        local id = nil
+        pcall(function() id = tonumber(ctx.data.name) or ctx.data.name end)
+        if id ~= nil then selectItem(id) end
+    end)
+    y = y + 372
+    self.lblInfo = k.label("info", "Pick an item on the map list.", L, y, leftW, 56)
+    local leftEnd = y + 60
+
+    local ry = 28
+    k.label("l_g", "Grade", R, ry + 6, 100)
+    self.inGrade = k.input("inGrade", "", R + 110, ry, 120, "[0-9]", 2)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.label("l_t", "Tier", R, ry + 6, 100)
+    self.inTier = k.input("inTier", "", R + 110, ry, 120, "[0-9]", 2)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.label("l_c", "Count", R, ry + 6, 100)
+    self.inCount = k.input("inCount", "1", R + 110, ry, 120, "[0-9]", 6)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.label("l_b", "Beauty", R, ry + 6, 100)
+    self.inBeauty = k.input("inBeauty", "", R + 110, ry, 120, "[0-9\\-]", 6)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.button("bApply", "Apply stats", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.button("bUnban", "Unban / Actable", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.button("bMaxGrade", "Max grade 12", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.button("bRemove", "Remove item", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    local statusY = math.max(leftEnd, ry) + 8
+    self.lblStatus = k.label("st", "Item manager ready.", L, statusY, MN_W - CFG.PAD * 2, 48)
+    local H = statusY + 48 + OFFY + 16
+    self:SetSize(MN_W, H)
+    fitWindow(self.window, MN_W, H)
+end
+
+function ManageWin:OnShown()
+    ManageWin.isShowing = true
+    refreshManList()
+end
+function ManageWin:OnHide() ManageWin.isShowing = false end
+
+function ManageWin:OnObjectEvent(t, obj, context)
+    if t ~= "onClick" or not obj then return end
+    local n = obj.name or ""
+    if n == "bFind" or n == "bReload" then refreshManList()
+    elseif n == "bApply" then applyStats()
+    elseif n == "bUnban" then
+        if not needItem() then return end
+        pcall(function() MS.inst:SetActable(true) end)
+        manStatus("Unbanned: " .. itemName(MS.inst))
+    elseif n == "bMaxGrade" then
+        if not needItem() then return end
+        pcall(function() MS.inst.Rate = 12 end)
+        pcall(function() MS.inst.TempRate = 12 end)
+        selectItem(MS.inst.ID)
+        manStatus("Max grade on " .. itemName(MS.inst))
+    elseif n == "bRemove" then
+        if not needItem() then return end
+        local nm = itemName(MS.inst)
+        local ok = pcall(function() ThingMgr:RemoveThing(MS.inst, true, true) end)
+        MS.inst = nil
+        refreshManList()
+        manStatus(ok and ("Removed: " .. nm) or ("Remove failed: " .. nm))
+    end
+end
+
+local function toggleManage()
+    pcall(function()
+        if ManageWin.isShowing then ManageWin:Hide() else ManageWin:Show() end
+    end)
+end

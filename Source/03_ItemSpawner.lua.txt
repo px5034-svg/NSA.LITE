@@ -1,0 +1,463 @@
+
+-------------------------------------------------------------------------------
+-- Item Spawner (Rodroid / XiaWorld: ThingMgr names + Map:DropOriginalItems)
+-------------------------------------------------------------------------------
+local SpawnWin = CS.Wnd_Simple.CreateWindow("NusaRodItem")
+local SP_W = 900
+local SS = { key = nil, npc = nil, mode = "items" }
+local ITEM_IDS, ITEM_NAME_CACHE = nil, {}
+
+local function spawnStatus(msg)
+    msg = tostring(msg or "")
+    pcall(function() if SpawnWin.lblStatus then SpawnWin.lblStatus.text = msg end end)
+    log("[Spawn] " .. msg)
+end
+
+local function snum(o, default)
+    local v = default
+    pcall(function() v = tonumber(o.m_title.text) or default end)
+    return v
+end
+
+local function stxt(o, default)
+    local v = default or ""
+    pcall(function() v = tostring(o.m_title.text or default) end)
+    return v
+end
+
+local function itemIds()
+    if ITEM_IDS then return ITEM_IDS end
+    local ids = {}
+    pcall(function()
+        local l = CS.XiaWorld.ThingMgr.s_AllItemNames
+        for i = 0, l.Count - 1 do ids[#ids + 1] = tostring(l[i]) end
+    end)
+    table.sort(ids)
+    ITEM_IDS = ids
+    return ids
+end
+
+local function itemDisplay(id)
+    local c = ITEM_NAME_CACHE[id]
+    if c then return c end
+    local nm = id
+    pcall(function()
+        local d = ThingMgr:GetDef(CS.XiaWorld.g_emThingType.Item, id, false)
+        if d ~= nil and d.ThingName ~= nil then nm = tostring(d.ThingName) end
+    end)
+    ITEM_NAME_CACHE[id] = nm
+    return nm
+end
+
+
+-- Built-in Law ids (game defaults; extra Laws still work if you paste the id)
+local GONGS = {
+    { "Gong_1_Shui", "Sixteen Supreme Steps Law", "Water" },
+    { "Gong_2_Mu", "Myriad Artifact Law", "Wood" },
+    { "Gong_3_Huo", "True Fire Law", "Fire" },
+    { "Gong_4_Jin", "Grandmaster Law", "Metal" },
+    { "Gong_5_Tu", "Earth Law", "Earth" },
+    { "Gong_6_None", "Primordial None Law", "None" },
+    { "Gong_7_LunHui", "Reincarnation Law", "Special" },
+    { "Gong_8_Jian", "Sword Law", "Sword" },
+    { "Gong_9_Dan", "Alchemy Law", "Dan" },
+    { "Gong_10_Fu", "Talisman Law", "Fu" },
+    { "Gong_11_Zhen", "Formation Law", "Zhen" },
+    { "Gong_12_Qi", "Artifact Law", "Qi" },
+}
+
+local MANUALS = nil
+local function lawName(gong)
+    for _, g in ipairs(GONGS) do if g[1] == gong then return g[2] end end
+    local nm = nil
+    pcall(function()
+        local d = ThingMgr:GetDef(CS.XiaWorld.g_emThingType.Item, gong, false)
+        if d and d.ThingName then nm = tostring(d.ThingName) end
+    end)
+    return nm
+end
+
+local function buildManuals()
+    if MANUALS ~= nil then return MANUALS end
+    local list, seen = {}, {}
+    pcall(function()
+        local sys = CS.XiaWorld.EsotericaMgr.m_mapSysEsoterica
+        local e = CS.XiaWorld.NpcSkillTree.m_mapNpcSkillTreeDefs:GetEnumerator()
+        while e:MoveNext() do
+            local def = e.Current.Value
+            local ok, eso, gong = pcall(function() return def.Esoterica, def.Gong end)
+            if ok and eso ~= nil and eso ~= "" and not seen[eso] then
+                seen[eso] = true
+                local nm = tostring(eso)
+                pcall(function()
+                    local d = CS.XiaWorld.EsotericaMgr.Instance:GetEsotericaDef(eso, true)
+                    if d and d.DisplayName then nm = tostring(d.DisplayName) end
+                end)
+                local law = lawName(gong) or tostring(gong or "")
+                list[#list + 1] = { id = tostring(eso), name = nm, law = law }
+            end
+        end
+    end)
+    -- also scan sys map keys if skill tree empty
+    if #list == 0 then
+        pcall(function()
+            local sys = CS.XiaWorld.EsotericaMgr.m_mapSysEsoterica
+            local e = sys:GetEnumerator()
+            while e:MoveNext() do
+                local key = tostring(e.Current.Key)
+                if key ~= "" and not seen[key] then
+                    seen[key] = true
+                    local nm = key
+                    pcall(function()
+                        local d = e.Current.Value
+                        if d and d.DisplayName then nm = tostring(d.DisplayName) end
+                    end)
+                    list[#list + 1] = { id = key, name = nm, law = "" }
+                end
+            end
+        end)
+    end
+    table.sort(list, function(a, b) return a.name < b.name end)
+    MANUALS = list
+    return list
+end
+
+local function scanGongs()
+    local out, seen = {}, {}
+    for _, g in ipairs(GONGS) do
+        seen[g[1]] = true
+        out[#out + 1] = { id = g[1], name = g[2], kind = g[3] }
+    end
+    pcall(function()
+        local names = CS.XiaWorld.ThingMgr.s_AllItemNames
+        for i = 0, names.Count - 1 do
+            local id = tostring(names[i])
+            if string.find(id, "Gong_", 1, true) and not seen[id] then
+                seen[id] = true
+                out[#out + 1] = { id = id, name = itemDisplay(id), kind = "" }
+            end
+        end
+    end)
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+local function setListTitle(listObj, title)
+    if listObj == nil then return end
+    pcall(function() listObj.m_title.text = tostring(title or "") end)
+    pcall(function()
+        for i = 0, listObj.numChildren - 1 do
+            local c = listObj:GetChildAt(i)
+            if c ~= nil then
+                local nm = tostring(c.name or "")
+                local tx = ""
+                pcall(function() tx = tostring(c.text or c.title or "") end)
+                local low = string.lower(nm .. " " .. tx)
+                if string.find(low, "delete", 1, true) then
+                    c.visible = false
+                    c.touchable = false
+                end
+            end
+        end
+    end)
+    pcall(function() if listObj.m_btnDelete then listObj.m_btnDelete.visible = false end end)
+end
+
+local function hideListChrome(listObj)
+    local title = "Items"
+    if SS.mode == "manuals" then title = "Manuals"
+    elseif SS.mode == "gongs" then title = "Laws" end
+    setListTitle(listObj, title)
+end
+
+local function refreshItemList()
+    listClear(SpawnWin.defList)
+    hideListChrome(SpawnWin.defList)  -- title Items/Manuals/Laws + hide Delete
+    local q = string.lower(stxt(SpawnWin.inSearch, ""))
+    local shown = 0
+    local mode = SS.mode
+
+    if mode == "manuals" then
+        for _, m in ipairs(buildManuals()) do
+            if q == "" or string.find(string.lower(m.id), q, 1, true)
+                or string.find(string.lower(m.name), q, 1, true)
+                or string.find(string.lower(m.law or ""), q, 1, true) then
+                shown = shown + 1
+                if shown <= 300 then
+                    listAdd(SpawnWin.defList, m.id, shown .. ": " .. m.name .. "  [" .. m.id .. "]", 380)
+                end
+            end
+        end
+        spawnStatus(shown .. " manual(s). Tap a row → set ID, then spawn.")
+        return
+    end
+
+    if mode == "gongs" then
+        for _, g in ipairs(scanGongs()) do
+            if q == "" or string.find(string.lower(g.id), q, 1, true)
+                or string.find(string.lower(g.name), q, 1, true) then
+                shown = shown + 1
+                if shown <= 300 then
+                    listAdd(SpawnWin.defList, g.id, shown .. ": " .. g.name .. "  [" .. g.id .. "]", 380)
+                end
+            end
+        end
+        spawnStatus(shown .. " law(s). Tap a row → set ID, then spawn.")
+        return
+    end
+
+    for _, id in ipairs(itemIds()) do
+        local name = itemDisplay(id)
+        if q == "" or string.find(string.lower(id), q, 1, true) or string.find(string.lower(name), q, 1, true) then
+            shown = shown + 1
+            if shown <= 300 then
+                listAdd(SpawnWin.defList, id, shown .. ": " .. name .. "  [" .. id .. "]", 380)
+            end
+        end
+    end
+    spawnStatus(shown .. " item(s). Tap a row to fill the ID box.")
+end
+
+
+local function pickHere()
+    local thing = nil
+    pcall(function() thing = CS.WorldLuaHelper():GetSelectThing() end)
+    if thing == nil then
+        pcall(function() if WorldLua and WorldLua.GetSelectThing then thing = WorldLua:GetSelectThing() end end)
+    end
+    SS.npc, SS.key = nil, nil
+    if thing ~= nil then
+        local isNpc = false
+        pcall(function() isNpc = (thing.ThingType == CS.XiaWorld.g_emThingType.Npc) or (thing.PropertyMgr ~= nil) end)
+        if isNpc then
+            SS.npc = thing
+            pcall(function() SS.key = thing.Key end)
+            local nm = "?"
+            pcall(function() nm = tostring(thing:GetName()) end)
+            pcall(function() SpawnWin.lblTile.text = "NPC: " .. nm end)
+            spawnStatus("Picked NPC: " .. nm)
+            return
+        end
+        pcall(function() SS.key = thing.Key end)
+    end
+    if SS.key == nil then
+        pcall(function()
+            local g = CS.WorldLuaHelper():GetSelectGrid()
+            if g ~= nil then SS.key = g end
+        end)
+    end
+    if SS.key ~= nil then
+        pcall(function() SpawnWin.lblTile.text = "Tile key: " .. tostring(SS.key) end)
+        spawnStatus("Picked tile: " .. tostring(SS.key))
+    else
+        pcall(function() SpawnWin.lblTile.text = "Tile: none — select on map, then Pick" end)
+        spawnStatus("Nothing selected. Tap a tile/NPC on the map, then Pick.")
+    end
+end
+
+local function applyItemStats(it)
+    local grade = snum(SpawnWin.inGrade, nil)
+    local tier = snum(SpawnWin.inTier, nil)
+    local beauty = snum(SpawnWin.inBeauty, nil)
+    local count = snum(SpawnWin.inCount, nil)
+    if grade ~= nil then pcall(function() it.Rate = math.floor(grade) end) end
+    if tier ~= nil then pcall(function() it.TempRate = math.floor(tier) end) end
+    if beauty ~= nil then pcall(function() it:ChangeBeauty(math.floor(beauty - (it.Beauty or 0))) end) end
+    if count ~= nil and count > 0 then pcall(function() it.Count = math.floor(count) end) end
+    pcall(function() if not it.Actable then it:SetActable(true) end end)
+end
+
+local function spawnAt(key, whereText)
+    local id = stxt(SpawnWin.inItem, "")
+    local cnt = math.floor(snum(SpawnWin.inCount, 1))
+    if id == "" or cnt < 1 then spawnStatus("Need item ID and count >= 1.") return end
+    if key == nil then spawnStatus("Pick a tile/NPC first.") return end
+
+    local mode = SS.mode
+    if mode == "manuals" then
+        local made = 0
+        for _ = 1, math.min(cnt, 20) do
+            local ok, book = pcall(function()
+                local useKey = key
+                pcall(function()
+                    if Map.Things:GetItemAtGrid(key) ~= nil then
+                        local g = Map.Things:GetFreeGird(key, 6, false)
+                        if g ~= nil and g >= 0 then useKey = g end
+                    end
+                end)
+                return ThingMgr:AddSysEsotericaItem(useKey, id, Map)
+            end)
+            if ok and book ~= nil then
+                pcall(function() if not book.Actable then book:SetActable(true) end end)
+                made = made + 1
+            end
+        end
+        spawnStatus(made > 0 and ("Spawned " .. made .. " manual(s) " .. whereText) or ("Manual failed: " .. id))
+        return
+    end
+    if mode == "gongs" then
+        local made = 0
+        for _ = 1, math.min(cnt, 20) do
+            local ok, gong = pcall(function()
+                local useKey = key
+                pcall(function()
+                    if Map.Things:GetItemAtGrid(key) ~= nil then
+                        local g = Map.Things:GetFreeGird(key, 6, false)
+                        if g ~= nil and g >= 0 then useKey = g end
+                    end
+                end)
+                return ThingMgr:AddGongItem(useKey, id, Map)
+            end)
+            if ok and gong ~= nil then
+                pcall(function() if not gong.Actable then gong:SetActable(true) end end)
+                made = made + 1
+            end
+        end
+        spawnStatus(made > 0 and ("Spawned " .. made .. " law item(s) " .. whereText) or ("Law spawn failed: " .. id))
+        return
+    end
+
+    -- items: Map:DropOriginalItems (stable stack split)
+    local maxStack = 1
+    pcall(function() maxStack = ThingMgr:GetDef(CS.XiaWorld.g_emThingType.Item, id, false).MaxStack or 1 end)
+    if (maxStack or 1) <= 1 and cnt > 50 then cnt = 50 end
+    local ok, list = pcall(function()
+        return Map:DropOriginalItems(id, cnt, key, true, false, 0, false, true)
+    end)
+    if not ok then
+        -- fallback
+        ok, list = pcall(function() return ThingMgr:AddItemThing(key, id, World.map, cnt) end)
+    end
+    if not ok then spawnStatus("Spawn failed: " .. tostring(list)) return end
+
+    local total, n = 0, 0
+    pcall(function()
+        if list.Count then
+            for i = 0, list.Count - 1 do
+                local it = list[i]
+                if it then
+                    applyItemStats(it)
+                    n = n + 1
+                    total = total + (it.Count or 1)
+                end
+            end
+        elseif list ~= nil then
+            applyItemStats(list)
+            n, total = 1, list.Count or cnt
+        end
+    end)
+    if n == 0 then
+        spawnStatus("No item created for " .. id .. " (bad id or no free tile).")
+    else
+        spawnStatus("Spawned " .. n .. " stack(s), total " .. total .. " " .. whereText)
+    end
+end
+
+function SpawnWin:OnInit()
+    self:SetSize(SP_W, 10)
+    self:SetTitle("Item spawner")
+    local k = Kit(self)
+    local L, y = CFG.PAD, 28
+    local leftW = 420
+    local R = L + leftW + 12
+    local RW = SP_W - R - CFG.PAD
+
+    k.button("mItems", "Items", L, y, 130)
+    k.button("mManuals", "Manuals", L + 140, y, 130)
+    k.button("mGongs", "Laws", L + 280, y, 130)
+    y = y + CFG.BTN_H + CFG.GAP
+
+    self.inSearch = k.input("inSearch", "", L, y, 280, nil, 40)
+    k.button("bSearch", "Search", L + 290, y, 110)
+    y = y + CFG.BTN_H + CFG.GAP
+
+    self.defList = k.list("defList", L, y, leftW, 380, function(ctx)
+        local id = nil
+        pcall(function() id = tostring(ctx.data.name) end)
+        if id and id ~= "" then
+            pcall(function() SpawnWin.inItem.m_title.text = id end)
+            spawnStatus("Selected: " .. itemDisplay(id) .. " [" .. id .. "]")
+        end
+    end)
+    hideListChrome(self.defList)
+    local leftEnd = y + 392
+
+    local ry = 28
+    k.label("l_id", "Item ID", R, ry + 6, 120)
+    self.inItem = k.input("inItem", "", R + 120, ry, RW - 120, nil, 48)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.label("l_c", "Count", R, ry + 6, 120)
+    self.inCount = k.input("inCount", "1", R + 120, ry, 100, "[0-9]", 5)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.label("l_g", "Grade", R, ry + 6, 120)
+    self.inGrade = k.input("inGrade", "", R + 120, ry, 100, "[0-9]", 2)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.label("l_t", "Tier", R, ry + 6, 120)
+    self.inTier = k.input("inTier", "", R + 120, ry, 100, "[0-9]", 2)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.label("l_b", "Beauty", R, ry + 6, 120)
+    self.inBeauty = k.input("inBeauty", "", R + 120, ry, 100, "[0-9\\-]", 5)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    k.button("bPick", "Pick tile / NPC", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    self.lblTile = k.label("tile", "Tile: none yet", R, ry, RW, 36)
+    ry = ry + 40
+
+    k.button("bSpawnTile", "Spawn on tile", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+    k.button("bSpawnNpc", "Spawn on NPC", R, ry, RW)
+    ry = ry + CFG.BTN_H + CFG.GAP
+
+    local statusY = math.max(leftEnd, ry) + 8
+    self.lblStatus = k.label("st", "Search, pick item, pick tile, spawn.", L, statusY, SP_W - CFG.PAD * 2, 48)
+    local H = statusY + 48 + OFFY + 16
+    self:SetSize(SP_W, H)
+    fitWindow(self.window, SP_W, H)
+end
+
+function SpawnWin:OnShown()
+    SpawnWin.isShowing = true
+    refreshItemList()
+end
+function SpawnWin:OnHide() SpawnWin.isShowing = false end
+
+function SpawnWin:OnObjectEvent(t, obj, context)
+    if t ~= "onClick" or not obj then return end
+    local n = obj.name or ""
+    if n == "mItems" then
+        SS.mode = "items"
+        spawnStatus("Mode: items")
+        refreshItemList()
+    elseif n == "mManuals" then
+        SS.mode = "manuals"
+        spawnStatus("Mode: manuals")
+        refreshItemList()
+    elseif n == "mGongs" then
+        SS.mode = "gongs"
+        spawnStatus("Mode: laws")
+        refreshItemList()
+    elseif n == "bSearch" then
+        refreshItemList()
+    elseif n == "bPick" then pickHere()
+    elseif n == "bSpawnTile" then
+        if SS.key == nil then pickHere() end
+        spawnAt(SS.key, "on tile")
+    elseif n == "bSpawnNpc" then
+        if SS.npc == nil then pickHere() end
+        if SS.npc == nil then spawnStatus("Pick an NPC first.") return end
+        local key = SS.key
+        pcall(function() key = SS.npc.Key end)
+        spawnAt(key, "near NPC")
+    end
+end
+
+local function toggleSpawn()
+    pcall(function()
+        if SpawnWin.isShowing then SpawnWin:Hide() else SpawnWin:Show() end
+    end)
+end
