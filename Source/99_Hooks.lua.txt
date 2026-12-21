@@ -1,0 +1,186 @@
+
+-------------------------------------------------------------------------------
+-- Launcher (World + NPC) + HUD button (mobile, no PC hotkeys)
+-------------------------------------------------------------------------------
+local Launcher = CS.Wnd_Simple.CreateWindow("NusaRodLauncher")
+
+function Launcher:OnInit()
+    local k = Kit(self)
+    self:SetTitle("NusaRod")
+    local W = 420
+    local x0, y = CFG.PAD, 28
+    local full = W - CFG.PAD * 2
+    k.label("h", "Pick a panel:", x0, y, full, 32)
+    y = y + 40
+    k.button("open_world", "World", x0, y, full, CFG.BTN_H)
+    y = y + CFG.BTN_H + CFG.GAP
+    k.button("open_npc", "NPC manager", x0, y, full, CFG.BTN_H)
+    y = y + CFG.BTN_H + CFG.GAP
+    k.button("open_spawn", "Item spawner", x0, y, full, CFG.BTN_H)
+    y = y + CFG.BTN_H + CFG.GAP
+    k.button("open_manage", "Item manager", x0, y, full, CFG.BTN_H)
+    y = y + CFG.BTN_H + CFG.GAP
+    k.button("open_events", "Events", x0, y, full, CFG.BTN_H)
+    y = y + CFG.BTN_H + CFG.GAP + 8
+    self.lblStatus = k.label("st", "Rodroid-based tools.", x0, y, full, 40)
+    local H = y + 40 + OFFY + 16
+    self:SetSize(W, H)
+    fitWindow(self.window, W, H)
+end
+function Launcher:OnShown() Launcher.isShowing = true end
+function Launcher:OnHide() Launcher.isShowing = false end
+function Launcher:OnObjectEvent(t, obj, context)
+    if t ~= "onClick" or not obj then return end
+    local n = obj.name or ""
+    if n == "open_world" then
+        pcall(function() if Launcher.isShowing then Launcher:Hide() end end)
+        toggleWorld()
+    elseif n == "open_npc" then
+        pcall(function() if Launcher.isShowing then Launcher:Hide() end end)
+        toggleNpc()
+    elseif n == "open_spawn" then
+        pcall(function() if Launcher.isShowing then Launcher:Hide() end end)
+        toggleSpawn()
+    elseif n == "open_manage" then
+        pcall(function() if Launcher.isShowing then Launcher:Hide() end end)
+        toggleManage()
+    elseif n == "open_events" then
+        pcall(function() if Launcher.isShowing then Launcher:Hide() end end)
+        toggleEvents()
+    end
+end
+
+local function toggleLauncher()
+    pcall(function()
+        if Launcher.isShowing then Launcher:Hide() else Launcher:Show() end
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- HUD button
+-------------------------------------------------------------------------------
+local BTN_NAME = "NusaRodBtn"
+local menuClock = 0
+local menuLogged = false
+
+local function color(r, g, b, a)
+    local c = nil
+    pcall(function() c = CS.UnityEngine.Color(r, g, b, a or 1) end)
+    return c
+end
+
+local MOD_NAME = "NusaRod"
+local cachedNTex, cachedTried = nil, false
+
+local function loadMenuNTexture()
+    if cachedTried then return cachedNTex end
+    cachedTried = true
+    local tex = nil
+    pcall(function()
+        local p = CS.ModsMgr.Instance:GetFilePath("Icons/nusarod_menu.png", MOD_NAME)
+        if p then tex = CS.XiaWorld.GameUlt.LoadTexture2DByIO(p) end
+    end)
+    if tex == nil then pcall(function() tex = CS.ModsMgr.Instance:LoadTexture2D("Icons/nusarod_menu.png") end) end
+    if tex then pcall(function() cachedNTex = CS.FairyGUI.NTexture(tex) end) end
+    return cachedNTex
+end
+
+local function addMenuButton()
+    local menu = nil
+    pcall(function() menu = CS.Wnd_GameMain.Instance.UIInfo.m_MainMenu end)
+    if menu == nil then return false end
+    local have = nil
+    pcall(function() have = menu:GetChild(BTN_NAME) end)
+    if have ~= nil then return true end
+
+    local bw, bh = 110, 110
+    pcall(function()
+        for i = 0, menu.numChildren - 1 do
+            local c = menu:GetChildAt(i)
+            if c and c.name ~= BTN_NAME then
+                local cw, ch = c.width, c.height
+                if cw and ch and cw >= 40 and cw <= 220 and ch >= 40 and ch <= 220 then
+                    bw, bh = cw, ch
+                    break
+                end
+            end
+        end
+    end)
+
+    local btn, ok = nil, pcall(function()
+        btn = CS.FairyGUI.GButton()
+        btn.name = BTN_NAME
+        btn:SetSize(bw, bh)
+        pcall(function() btn.changeStateOnClick = false end)
+        pcall(function() btn.opaque = true end)
+
+        local bg = CS.FairyGUI.GGraph()
+        bg:SetXY(4, 4)
+        bg:SetSize(bw - 8, bh - 8)
+        local fill = color(0.06, 0.09, 0.12, 0.92)
+        if not pcall(function() bg:DrawRoundRect(bw - 8, bh - 8, fill, { 12, 12, 12, 12 }) end) then
+            bg:DrawRect(bw - 8, bh - 8, 0, fill, fill)
+        end
+        bg.touchable = false
+        btn:AddChild(bg)
+
+        local gold = color(0.77, 0.55, 0.16, 1)
+        local bar = CS.FairyGUI.GGraph()
+        bar:SetXY(4, bh - 10)
+        bar:SetSize(bw - 8, 3)
+        bar:DrawRect(bw - 8, 3, 0, gold, gold)
+        bar.touchable = false
+        btn:AddChild(bar)
+
+        local nt = loadMenuNTexture()
+        if nt then
+            local isz = math.floor(math.min(bw, bh) * 0.55)
+            local loader = CS.FairyGUI.GLoader()
+            loader:SetSize(isz, isz)
+            loader:SetXY(math.floor((bw - isz) / 2), 8)
+            pcall(function() loader.fill = CS.FairyGUI.FillType.Scale end)
+            loader.touchable = false
+            loader.texture = nt
+            btn:AddChild(loader)
+        end
+
+        local tf = CS.FairyGUI.GTextField()
+        tf.text = "NusaRod"
+        tf.color = color(0.95, 0.85, 0.45)
+        tf:SetXY(4, bh - 34)
+        tf:SetSize(bw - 8, 24)
+        tf.touchable = false
+        pcall(function() tf.align = CS.FairyGUI.AlignType.Center end)
+        pcall(function()
+            local fmt = tf.textFormat
+            fmt.size = 13
+            fmt.bold = true
+            tf.textFormat = fmt
+        end)
+        btn:AddChild(tf)
+        pcall(function() btn.title = "" end)
+        btn.onClick:Add(function() toggleLauncher() end)
+        menu:AddChild(btn)
+    end)
+    if not ok and btn then pcall(function() btn:Dispose() end) end
+    return ok
+end
+
+function M:OnEnter()
+    menuClock = 3
+    log("NusaRod loaded — World + NPC manager")
+end
+
+function M:OnStep(dt)
+    menuClock = menuClock + (dt or 0)
+    if menuClock >= 3 then
+        menuClock = 0
+        local ok = pcall(addMenuButton)
+        if ok and not menuLogged then
+            menuLogged = true
+            log("NusaRod menu button ready")
+        end
+    end
+end
+
+function M:OnLeave() end
