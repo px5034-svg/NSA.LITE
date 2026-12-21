@@ -1,0 +1,21 @@
+{
+  "Name": "NusaRod",
+  "DisplayName": "NusaRod",
+  "GameVersion": 1.268,
+  "Version": 1.7,
+  "Desc": "[color=#2000F0]NusaRod — mobile tools (Rodroid APIs).[/color]\r\n\r\n• World\r\n• NPC manager\r\n• Item spawner (Items / Manuals / Laws)\r\n• Item manager (map items)\r\n• Events + secrets\r\n\r\nOpen NusaRod on the main menu.",
+  "Author": "NusaRod",
+  "UIPackage": null,
+  "ID": "nusa_rod_v1",
+  "Flag": 0,
+  "Tags": [
+    "Function",
+    "Usability",
+    "Mobile",
+    "Tools"
+  ],
+  "IncreasedDesc": "1.7 — build.py fix; manuals/laws apply grade/tier/beauty; free-grid fallback; event ranges.\r\n1.6 — List titles Items/Manuals/Laws; Item manager + Events.\r\n1.5 — Manuals/Laws list switch fixed; hide list Delete chrome.\r\n1.4 — Item spawner (DropOriginalItems / manuals / laws).\r\n1.3 — NPC manager (Rodroid/XiaWorld APIs) + launcher World/NPC.\r\n1.2 — Font/layout sizes matched to NusaMobileUI (22px, BTN_H 56).\r\n1.1 — Landscape 2-column World UI; fixed SetDay/weather/speed/flag APIs.\r\n1.0 — Initial: World panel only + HUD button.\r\n",
+  "IsInsideCreat": false,
+  "Previews": [],
+  "ParentModInfo": null
+}
